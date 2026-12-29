@@ -3,7 +3,8 @@
 
 const UI = (() => {
   const $ = id => document.getElementById(id);
-  const VW = 760, VH = 702, MW = WORLD.w * WORLD.k, MH = WORLD.h * WORLD.k;
+  const MW = WORLD.w * WORLD.k, MH = WORLD.h * WORLD.k;
+  let VW = 760, VH = 702, scale = 1, baseZoom = 1, userZoom = 1;
   const esc = Game.fmt;
 
   let canvas, g, bg, ratio = 1, speed = 1, overview = false, manual = false;
@@ -64,7 +65,7 @@ const UI = (() => {
     Art.text(c, '阿默大富翁', bx, by - 17, 54, '#ffe680', '#7a0e10', 9);
     Art.text(c, '丁未羊年・新春行大運', bx, by + 33, 25, '#fff4e2');
     [-215, 215].forEach(dx => { Art.lantern(c, bx + dx, by - 18); Art.lantern(c, bx + dx, by + 12); });
-    Art.drawSheep(c, 500 * k, 760 * k, 1.7); Art.drawSheep(c, 850 * k, 700 * k, 1.3);
+    Art.drawSheep(c, 600 * k, 770 * k, 1.5); Art.drawSheep(c, 850 * k, 700 * k, 1.3);
 
     // 花叢
     for (let i = 0; i < 70; i++) {
@@ -72,29 +73,31 @@ const UI = (() => {
       Art.blossom(c, x, y, 7 + rnd() * 9, ['#ff8f9d', '#e8453c', '#ffc2cf', '#fff1d6'][i % 4]);
     }
 
-    // 離島與海上裝飾
-    [[75,1330,30],[105,1375,20],[60,1390,14]].forEach(([x, y, r]) => Art.ellipse(c, x * k, y * k, r * 1.3, r, '#a9d86e', '#f4dfa4', 6));
-    Art.text(c, '澎湖', 90 * k, 1440 * k, 28, '#fff', '#1d5f86', 6);
+    // 海上裝飾
     const boat = (x, y) => {
       Art.poly(c, [[x - 40, y], [x + 40, y], [x + 24, y + 20], [x - 24, y + 20]], '#c0272d', '#5a1010', 2);
       Art.poly(c, [[x, y - 50], [x, y - 4], [x + 34, y - 4]], '#fff4e2', '#5a1010', 2);
     };
-    boat(130, 620); boat(1500, 1800); boat(200, 2250);
-    Art.text(c, '台灣海峽', 130, 900, 34, '#e8faff', '#1d5f86', 6);
+    boat(130, 620); boat(1500, 1800); boat(260, 2290);
+    Art.text(c, '台灣海峽', 130, 1070, 34, '#e8faff', '#1d5f86', 6);
     Art.text(c, '太平洋', 1520, 1500, 40, '#e8faff', '#1d5f86', 6);
 
-    // 道路
-    const road = (w, color, dash) => {
-      c.beginPath(); TILES.forEach((t, i) => i ? c.lineTo(t.x, t.y + 18) : c.moveTo(t.x, t.y + 18)); c.closePath();
-      c.strokeStyle = color; c.lineWidth = w; c.setLineDash(dash || []); c.stroke(); c.setLineDash([]);
+    // 道路;往返離島的路段畫成航線
+    const legs = TILES.map((t, i) => [t, TILES[(i + 1) % TILES.length]]);
+    const draw1 = (list, w, color, dash) => {
+      c.beginPath(); list.forEach(([p, q]) => { c.moveTo(p.x, p.y + 18); c.lineTo(q.x, q.y + 18); });
+      c.strokeStyle = color; c.lineWidth = w; c.lineCap = 'round'; c.setLineDash(dash || []); c.stroke(); c.setLineDash([]);
     };
-    road(46, '#8a6a48'); road(36, '#f7e3b5'); road(4, '#d9a441', [14, 16]);
+    const roads = legs.filter(([p, q]) => !p.isle && !q.isle), ships = legs.filter(([p, q]) => p.isle || q.isle);
+    draw1(ships, 7, 'rgba(255,255,255,.9)', [4, 18]);
+    draw1(roads, 46, '#8a6a48'); draw1(roads, 36, '#f7e3b5'); draw1(roads, 4, '#d9a441', [14, 16]);
+    TILES.filter(t => t.isle).forEach(t => Art.ellipse(c, t.x, t.y + 16, 82, 62, '#a9d86e', '#f4dfa4', 9));
   }
 
   /* ---------- 地圖動態層 ---------- */
   const SPECIAL = {
     start: ['#c0272d', '起'], bank: ['#2f72c2', '銀'], cards: ['#7656b8', '卡'], items: ['#12968c', '具'],
-    points: ['#d99a0b', '點'], fate: ['#e0467a', '運'], news: ['#4a5568', '報'], temple: ['#d9531e', '福'],
+    points: ['#d99a0b', '點'], fate: ['#e0467a', '運'], chance: ['#e87d1e', '機'], news: ['#4a5568', '報'], temple: ['#d9531e', '福'],
     lotto: ['#2f8f3a', '樂'], police: ['#27457a', '警'], hospital: ['#3aa0a8', '醫']
   };
 
@@ -102,7 +105,7 @@ const UI = (() => {
     const prop = S && S.props[i];
     const owner = prop && prop.owner ? CHARS[prop.owner].color : null;
     const color = t.type === 'prop' ? CITIES[t.city].color : SPECIAL[t.type][0];
-    Art.box(g, t.x - 56, t.y - 22, 112, 62, 12, owner || '#fff8e8', color, 5);
+    Art.box(g, t.x - 56, t.y - 22, 112, 62, 12, owner || (t.land ? '#eaf6d0' : '#fff8e8'), color, 5);
     if (owner) Art.box(g, t.x - 50, t.y - 16, 100, 50, 8, 'rgba(255,255,255,.62)');
     if (t.type !== 'prop') {
       Art.ellipse(g, t.x, t.y - 6, 22, 22, color, '#fff', 3);
@@ -118,7 +121,7 @@ const UI = (() => {
     Art.text(g, short, t.x, t.y + 43, 15, '#4a1c10');
     if (t.type === 'prop' && S) {
       const p = S.props[i];
-      const info = p.owner ? `過路費 ${esc(Game.tollOf(i))}` : `售 ${esc(Game.price(i))}`;
+      const info = p.owner ? `過路費 ${esc(Game.tollOf(i))}` : `${t.land ? '地' : '售'} ${esc(Game.price(i))}`;
       Art.text(g, info, t.x, t.y + 63, 13, p.owner ? '#b0151b' : '#5a3a10', '#fff', 4);
     }
   }
@@ -133,7 +136,7 @@ const UI = (() => {
 
   function draw() {
     const S = Game.state, now = performance.now();
-    const zoom = overview ? Math.min(VW / MW, VH / MH) : 1;
+    const zoom = overview ? Math.min(VW / MW, VH / MH) : baseZoom * userZoom;
     const act = S && S.players[S.turn];
     if (overview) { cam.x = MW / 2; cam.y = MH / 2; }
     else {
@@ -142,8 +145,9 @@ const UI = (() => {
         target.x = p.x; target.y = p.y;
       }
       cam.x += (target.x - cam.x) * 0.14; cam.y += (target.y - cam.y) * 0.14;
-      cam.x = Math.max(VW / 2, Math.min(MW - VW / 2, cam.x));
-      cam.y = Math.max(VH / 2, Math.min(MH - VH / 2, cam.y));
+      const halfW = VW / 2 / zoom, halfH = VH / 2 / zoom;
+      cam.x = Math.max(halfW, Math.min(MW - halfW, cam.x));
+      cam.y = Math.max(halfH, Math.min(MH - halfH, cam.y));
     }
 
     g.setTransform(ratio, 0, 0, ratio, 0, 0);
@@ -159,7 +163,7 @@ const UI = (() => {
     TILES.forEach((t, i) => {
       if (t.type === 'prop') {
         const p = S && S.props[i];
-        things.push({ y: t.y, f: () => Art.drawBuilding(g, t.x, t.y + 14, p ? p.level : 0, p && p.owner ? CHARS[p.owner].color : null) });
+        things.push({ y: t.y, f: () => Art.drawBuilding(g, t.x, t.y + 14, p ? p.level : 0, p && p.owner ? CHARS[p.owner].color : null, t.land) });
       }
     });
     if (S) {
@@ -357,79 +361,143 @@ const UI = (() => {
     return dialog({
       title: '遊戲說明', wide: true,
       html: `<div class="help">
+        <h4>人數</h4><p>每局 2 到 4 人,可選行銷部同仁或自創角色(最多儲存 8 位,存在這台裝置的瀏覽器裡)。</p>
         <h4>目標</h4><p>在全台阿默門市據點展店收過路費。讓對手破產,或在期限結束時總資產最高者獲勝。</p>
         <h4>回合</h4><p>擲骰前可使用卡片、道具、進股市。擲骰後沿著環島路線前進。</p>
-        <h4>店面</h4><p>停在無人店面可簽約;再次停在自己的店可升級:招租小舖 → 快閃攤 → 門市 → 大門市 → 咖啡館 → 旗艦館。同一商圈的店屬於同一人時,過路費<b>全部加總</b>。</p>
-        <h4>地圖格</h4><p>起點領薪水;銀行(經過即可辦理)存提款;卡片屋、道具屋用點券購物;另有點券、命運、新聞、財神廟、福德祠、樂透、派出所、醫院。</p>
+        <h4>店面</h4><p>停在無人店面可簽約;再次停在自己的店可升級:招租小舖 → 快閃攤 → 門市 → 大門市 → 咖啡館 → 旗艦館。</p>
+        <h4>縣市空地</h4><p>沒有門市的縣市(含離島)是空地:停留才能買地,之後<b>經過或停在</b>自己的地,每次可往上蓋一級:<b>小櫃 → 一樓店 → 整棟樓</b>。</p>
+        <h4>商圈</h4><p>同一商圈(同顏色)的店與地屬於同一人時,過路費<b>全部加總</b>。</p>
+        <h4>地圖格</h4><p>起點領薪水;銀行(經過即可辦理)存提款;卡片屋、道具屋用點券購物;命運(躲不掉)、機會(有得選);另有點券、新聞、財神廟、福德祠、樂透、派出所、醫院。</p>
         <h4>神明</h4><p>碰到地圖上的財神、福神、窮神、衰神會附身 5 回合。</p>
         <h4>結算</h4><p>每 10 天存款加發 8% 利息;每 15 天物價指數上漲;樂透每 5 天開獎。</p>
-        <h4>操作</h4><p>空白鍵擲骰;拖曳地圖可瀏覽;「全島地圖」看整個台灣。進度每回合自動存檔。</p></div>`,
+        <h4>操作</h4><p>按「擲骰子」或空白鍵;單指拖曳地圖、雙指縮放;「全島地圖」看整個台灣。進度每回合自動存檔。</p></div>`,
       buttons: [{ t: '知道了', v: 1, primary: true }]
     });
   }
 
   /* ---------- 標題畫面 ---------- */
   const ROLE_TEXT = { human: '玩家操作', ai: '電腦操作', off: '不參加' };
-  const roles = { yaya: 'human', xing: 'ai', mama: 'ai', yuyu: 'ai', fen: 'ai' };
+  const roles = { yaya: 'human', xing: 'ai', mama: 'ai', yuyu: 'ai', fen: 'off' };
+  const playing = () => Object.keys(CHARS).filter(id => roles[id] && roles[id] !== 'off').length;
+  const tell = html => dialog({ title: '提醒', html, buttons: [{ t: '好的', v: 1, primary: true }] });
 
-  function buildTitle() {
-    $('cast').innerHTML = Object.entries(CHARS).map(([id, c]) =>
-      `<div class="card" data-id="${id}" style="--c:${c.color}"><div class="face"></div><b>${c.name}</b><span>${c.title}</span>
-       <button type="button" aria-label="切換${c.name}的操作方式">${ROLE_TEXT[roles[id]]}</button></div>`).join('');
-    document.querySelectorAll('#cast .card').forEach(card => {
-      const id = card.dataset.id, btn = card.querySelector('button');
-      portrait(card.querySelector('.face'), id, 'happy', 112);
-      card.classList.toggle('off', roles[id] === 'off');
-      card.addEventListener('click', () => {
+  function updateCount() {
+    $('castCount').textContent = `本局 ${playing()} / ${MAX_PLAYERS} 人`;
+  }
+
+  async function openEditor(id) {
+    const res = await Roster.edit(id);
+    if (!res) return;
+    if (res.action === 'delete') delete roles[res.id];
+    if (res.action === 'create') roles[res.id] = playing() < MAX_PLAYERS ? 'human' : 'off';
+    renderCast();
+    if (res.action === 'create' && roles[res.id] === 'off') await tell(`角色已建立。本局已滿 ${MAX_PLAYERS} 人,想讓新角色上場,請先把一位改成「不參加」。`);
+  }
+
+  function renderCast() {
+    const cards = Object.entries(CHARS).map(([id, c]) => {
+      roles[id] = roles[id] || 'off';
+      return `<div class="card${roles[id] === 'off' ? ' off' : ''}" data-id="${id}" style="--c:${c.color}">
+        ${Roster.isCustom(id) ? `<button type="button" class="edit" aria-label="編輯${c.name}">✎</button>` : ''}
+        <div class="face"></div><b>${c.name}</b><span>${c.title}</span>
+        <button type="button" class="role" aria-label="切換${c.name}的操作方式">${ROLE_TEXT[roles[id]]}</button></div>`;
+    }).join('');
+    const add = Roster.count() < Roster.LIMIT ? '<button type="button" class="card add" id="btnNewChar"><i>＋</i><b>自創角色</b><span>打造你自己</span></button>' : '';
+    $('cast').innerHTML = cards + add;
+
+    document.querySelectorAll('#cast .card[data-id]').forEach(card => {
+      const id = card.dataset.id, btn = card.querySelector('.role'), edit = card.querySelector('.edit');
+      portrait(card.querySelector('.face'), id, 'happy', 96);
+      if (edit) edit.onclick = e => { e.stopPropagation(); Sound.sfx('click'); openEditor(id); };
+      card.onclick = () => {
+        Sound.sfx('click'); Sound.startMusic();
+        if (roles[id] === 'off' && playing() >= MAX_PLAYERS) return tell(`一局最多 ${MAX_PLAYERS} 人,請先把一位改成「不參加」。`);
         roles[id] = { human: 'ai', ai: 'off', off: 'human' }[roles[id]];
         btn.textContent = ROLE_TEXT[roles[id]];
         card.classList.toggle('off', roles[id] === 'off');
-        Sound.sfx('click'); Sound.startMusic();
-      });
+        updateCount();
+      };
     });
-    $('btnContinue').disabled = !Game.hasSave();
+    if ($('btnNewChar')) $('btnNewChar').onclick = () => { Sound.sfx('click'); Sound.startMusic(); openEditor(); };
+    updateCount();
   }
 
   async function begin(loadSave) {
     if (loadSave) Game.load();
     else {
-      if (Object.values(roles).filter(r => r !== 'off').length < 2) {
-        return dialog({ title: '提醒', html: '至少要 2 位同仁參加喔!', buttons: [{ t: '好的', v: 1, primary: true }] });
-      }
+      if (playing() < 2) return tell('至少要 2 位角色參加喔!');
       Game.create({ roles, money: +$('optMoney').value, days: +$('optDays').value });
     }
     $('title').hidden = true;
     Sound.startMusic();
     const S = Game.state, p = S.players[S.turn];
+    layout();
     cam.x = TILES[p.pos].x; cam.y = TILES[p.pos].y; focus(p.pos);
     refresh();
     Game.run();
   }
 
-  /* ---------- 啟動 ---------- */
-  function fit() {
-    const s = Math.min(innerWidth / 1024, innerHeight / 768);
-    $('stage').style.transform = `translate(-50%,-50%) scale(${s})`;
-    ratio = Math.min(2, (devicePixelRatio || 1) * s) || 1;
-    canvas.width = VW * ratio; canvas.height = VH * ratio;
+  /* ---------- 版面 ---------- */
+  // 大螢幕:固定 1024×768 等比縮放;手機與直向螢幕:改用流動版面
+  function layout() {
+    const w = innerWidth, h = innerHeight, s = Math.min(w / 1024, h / 768);
+    const fluid = h > w || s < 0.8;
+    const cls = document.body.classList;
+    cls.toggle('fluid', fluid);
+    cls.toggle('portrait', fluid && h >= w);
+    cls.toggle('landscape', fluid && w > h);
+    $('stage').style.transform = fluid ? '' : `translate(-50%,-50%) scale(${s})`;
+    scale = fluid ? 1 : s;
+    sizeCanvas();
   }
 
+  function sizeCanvas() {
+    const wrap = $('mapWrap');
+    VW = wrap.clientWidth || 760; VH = wrap.clientHeight || 702;
+    ratio = Math.min(2, (devicePixelRatio || 1) * scale) || 1;
+    canvas.width = Math.round(VW * ratio); canvas.height = Math.round(VH * ratio);
+    if (document.body.classList.contains('fluid')) baseZoom = Math.max(0.55, Math.min(1, VW / 580, VH / 460));
+    else baseZoom = 1;
+  }
+
+  /* ---------- 觸控與滑鼠:單指拖曳、雙指縮放 ---------- */
+  function bindMap() {
+    const pts = new Map();
+    let pinch = 0;
+    const span = () => { const [a, b] = [...pts.values()]; return Math.hypot(a.x - b.x, a.y - b.y); };
+    canvas.addEventListener('pointerdown', e => {
+      pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      canvas.setPointerCapture(e.pointerId);
+      if (pts.size === 2) pinch = span();
+    });
+    const release = e => { pts.delete(e.pointerId); pinch = 0; };
+    canvas.addEventListener('pointerup', release);
+    canvas.addEventListener('pointercancel', release);
+    canvas.addEventListener('pointermove', e => {
+      const last = pts.get(e.pointerId);
+      if (!last || overview) return;
+      const next = { x: e.clientX, y: e.clientY };
+      pts.set(e.pointerId, next);
+      if (pts.size === 2) {
+        const d = span();
+        if (pinch) userZoom = Math.max(0.6, Math.min(1.8, userZoom * d / pinch));
+        pinch = d;
+        return;
+      }
+      const k = VW / canvas.getBoundingClientRect().width / (baseZoom * userZoom);
+      manual = true;
+      target.x = cam.x = cam.x - (next.x - last.x) * k;
+      target.y = cam.y = cam.y - (next.y - last.y) * k;
+    });
+  }
+
+  /* ---------- 啟動 ---------- */
   function init() {
     canvas = $('map'); g = canvas.getContext('2d');
-    addEventListener('resize', fit); fit();
-    buildBackground(); buildTitle(); loop();
-
-    let drag = null;
-    canvas.addEventListener('pointerdown', e => { drag = { x: e.clientX, y: e.clientY }; canvas.setPointerCapture(e.pointerId); });
-    canvas.addEventListener('pointerup', () => { drag = null; });
-    canvas.addEventListener('pointermove', e => {
-      if (!drag || overview) return;
-      const k = VW / canvas.getBoundingClientRect().width;
-      manual = true;
-      target.x = cam.x = cam.x - (e.clientX - drag.x) * k;
-      target.y = cam.y = cam.y - (e.clientY - drag.y) * k;
-      drag = { x: e.clientX, y: e.clientY };
-    });
+    addEventListener('resize', layout); layout();
+    if (window.ResizeObserver) new ResizeObserver(sizeCanvas).observe($('mapWrap'));
+    buildBackground(); renderCast(); $('btnContinue').disabled = !Game.hasSave(); loop();
+    bindMap();
 
     $('btnRoll').onclick = () => act('roll');
     $('btnCards').onclick = () => act('cards');
@@ -443,6 +511,9 @@ const UI = (() => {
       if (e.code === 'Space' && $('title').hidden && !$('modals').children.length) { e.preventDefault(); act('roll'); }
     });
 
+    const menu = $('menu');
+    $('mMenu').onclick = () => menu.classList.toggle('open');
+    menu.addEventListener('click', () => menu.classList.remove('open'));
     $('mView').onclick = e => {
       overview = !overview; manual = false;
       if (!overview && Game.state) focus(Game.state.players[Game.state.turn].pos);

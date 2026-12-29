@@ -2,7 +2,7 @@
 'use strict';
 
 const Game = (() => {
-  const SAVE_KEY = 'amo-richman-save';
+  const SAVE_KEY = 'amo-richman-save-v2';   // v2:棋盤加入縣市空地,舊存檔格子對不上
   const N = TILES.length;
   let S = null;
 
@@ -18,9 +18,12 @@ const Game = (() => {
   const byId = id => S.players.find(p => p.id === id);
 
   const price = i => TILES[i].price * S.index;
+  const maxLevel = i => TILES[i].land ? LAND_LEVELS.length - 1 : LEVEL_NAMES.length - 1;
+  const levelName = (i, lv = S.props[i].level) => (TILES[i].land ? LAND_LEVELS : LEVEL_NAMES)[lv];
+  const rates = i => TILES[i].land ? LAND_RENT : RENT_RATE;
   const value = i => r100(TILES[i].price * (1 + UPGRADE_RATE * S.props[i].level) * S.index);
   const upCost = i => r100(TILES[i].price * UPGRADE_RATE * S.index);
-  const rentOf = i => r100(TILES[i].price * RENT_RATE[S.props[i].level] * S.index);
+  const rentOf = i => r100(TILES[i].price * rates(i)[S.props[i].level] * S.index);
   const tollOf = i => {
     const own = S.props[i].owner, city = TILES[i].city;
     return owned(byId(own)).filter(j => TILES[j].city === city).reduce((sum, j) => sum + rentOf(j), 0);
@@ -34,7 +37,7 @@ const Game = (() => {
 
   /* ---------- 開局 / 存讀檔 ---------- */
   function create(cfg) {
-    const players = Object.keys(CHARS).filter(id => cfg.roles[id] !== 'off').map(id => ({
+    const players = Object.keys(CHARS).filter(id => cfg.roles[id] === 'human' || cfg.roles[id] === 'ai').slice(0, MAX_PLAYERS).map(id => ({
       id, ai: cfg.roles[id] === 'ai', cash: cfg.money / 2, dep: cfg.money / 2, pts: 60,
       pos: 0, dir: 1, stay: 0, why: '', out: false, vehicle: 1, dice: 1, god: null,
       cards: [pick(['dice', 'stop', 'turn', 'free', 'up'])], items: { block: 1, cracker: 0 },
@@ -43,15 +46,22 @@ const Game = (() => {
     S = {
       players, turn: 0, day: 1, maxDays: cfg.days, index: 1, props: {}, traps: {}, gods: [],
       stocks: STOCKS.map(s => ({ price: s.base, diff: 0 })), lotto: { pot: 6000, tickets: {} },
-      hadHuman: players.some(p => !p.ai), over: false, log: []
+      hadHuman: players.some(p => !p.ai), over: false, log: [],
+      custom: Object.fromEntries(players.filter(p => Roster.isCustom(p.id)).map(p => [p.id, CHARS[p.id]]))   // 存檔帶著自創角色
     };
     TILES.forEach((t, i) => { if (t.type === 'prop') S.props[i] = { owner: null, level: 0 }; });
     spawnGod(); spawnGod();
   }
 
   function save() { try { localStorage.setItem(SAVE_KEY, JSON.stringify(S)); } catch (e) { /* 無痕模式等情況忽略 */ } }
-  function hasSave() { try { return !!localStorage.getItem(SAVE_KEY); } catch (e) { return false; } }
-  function load() { S = JSON.parse(localStorage.getItem(SAVE_KEY)); }
+  // 舊版 5 人存檔超過上限,不再讀取
+  function hasSave() {
+    try {
+      const d = JSON.parse(localStorage.getItem(SAVE_KEY));
+      return !!d && d.players.length <= MAX_PLAYERS;
+    } catch (e) { return false; }
+  }
+  function load() { S = JSON.parse(localStorage.getItem(SAVE_KEY)); Roster.register(S.custom); }
   function clearSave() { try { localStorage.removeItem(SAVE_KEY); } catch (e) { /* 忽略 */ } }
 
   /* ---------- 訊息 ---------- */
@@ -139,11 +149,12 @@ const Game = (() => {
         break;
       }
       if (p.out) return;
+      if (s < steps - 1) await passLand(p, next);   // 最後一格交給 land()
     }
     if (S.traps[p.pos] === 'cracker') {
       delete S.traps[p.pos]; Sound.sfx('bang'); UI.fireworks(1);
-      hospitalize(p, 2, '屏東醫院休養');
-      await say(p, '鞭炮炸開', '踩到鞭炮嚇壞了,送屏東醫院休息 2 回合。', 'sad');
+      hospitalize(p, 2, '恆春醫院休養');
+      await say(p, '鞭炮炸開', '踩到鞭炮嚇壞了,送恆春醫院休息 2 回合。', 'sad');
       return;
     }
     await land(p);
@@ -158,24 +169,45 @@ const Game = (() => {
       case 'cards': return shop(p, 'card');
       case 'items': return shop(p, 'item');
       case 'points': p.pts += t.pts; Sound.sfx('coin'); return say(p, '集點', `獲得 ${t.pts} 點券!`, 'joy');
-      case 'fate': return fate(p);
+      case 'fate': return drawEvent(p, '命運', FATE_EVENTS);
+      case 'chance': return drawEvent(p, '機會', CHANCE_EVENTS);
       case 'news': return news(p);
       case 'temple': return temple(p, i);
       case 'lotto': return lottery(p);
       case 'police':
-        p.stay = 1; p.why = '台東協助春節交通';
-        return say(p, '台東派出所', '熱心協助指揮返鄉車潮,停留 1 回合。');
+        p.stay = 1; p.why = '池上協助春節交通';
+        return say(p, '池上派出所', '熱心協助指揮返鄉車潮,停留 1 回合。');
       case 'hospital':
-        p.stay = 1; p.why = '屏東醫院健檢';
-        return say(p, '屏東醫院', '順道做個健康檢查,休息 1 回合。');
+        p.stay = 1; p.why = '恆春醫院健檢';
+        return say(p, '恆春醫院', '順道做個健康檢查,休息 1 回合。');
     }
   }
 
   async function upgrade(p, i, free) {
     const prop = S.props[i];
     prop.level++;
-    Sound.sfx('good'); UI.float(i, LEVEL_NAMES[prop.level] + '!', '#b3262b'); UI.refresh();
-    log(`${nameOf(p)}的${TILES[i].name}升級為「${LEVEL_NAMES[prop.level]}」${free ? '(免費)' : ''}`);
+    Sound.sfx('good'); UI.float(i, levelName(i) + '!', '#b3262b'); UI.refresh();
+    log(`${nameOf(p)}的${TILES[i].name}升級為「${levelName(i)}」${free ? '(免費)' : ''}`);
+  }
+
+  // 自己的店或地往上蓋一級;passing 代表只是路過(僅限縣市地)
+  async function build(p, i, passing) {
+    const t = TILES[i], prop = S.props[i], cost = upCost(i);
+    if (p.cash < cost) return;
+    const yes = p.ai
+      ? p.cash - cost >= CHARS[p.id].ai.reserve && Math.random() < CHARS[p.id].ai.greed
+      : await ask(p, passing ? `路過${t.name}` : t.name, `要把「${levelName(i)}」${t.land ? '蓋成' : '升級為'}「<b>${levelName(i, prop.level + 1)}</b>」嗎?<br>${t.land ? '建築費' : '裝修費'} <b>${fmt(cost)}</b>(現金 ${fmt(p.cash)})`, t.land ? '蓋下去!' : '升級!');
+    if (!yes) return;
+    p.cash -= cost; await upgrade(p, i);
+    if (p.ai) await say(p, t.land ? '蓋房' : '裝修', `${t.name}${t.land ? '蓋成' : '升級為'}「${levelName(i)}」`, 'joy');
+  }
+
+  // 縣市地:經過就能蓋(衰神附身時不行)
+  async function passLand(p, i) {
+    const prop = S.props[i];
+    if (!TILES[i].land || prop.owner !== p.id || prop.level >= maxLevel(i)) return;
+    if (p.god && p.god.type === 'gloom') return;
+    await build(p, i, true);
   }
 
   async function landProp(p, i) {
@@ -184,34 +216,27 @@ const Game = (() => {
 
     if (!prop.owner) {
       const cost = price(i);
-      if (gloom) return say(p, '衰神纏身', '衰神擋路,這回合簽不成店面。', 'sad');
-      if (p.cash < cost) return say(p, t.name, `頂下店面要 ${fmt(cost)},現金不夠。`, 'sad');
+      if (gloom) return say(p, '衰神纏身', '衰神擋路,這回合簽不成。', 'sad');
+      if (p.cash < cost) return say(p, t.name, `${t.land ? '買下這塊地' : '頂下店面'}要 ${fmt(cost)},現金不夠。`, 'sad');
       const yes = p.ai
         ? p.cash - cost >= CHARS[p.id].ai.reserve * 0.5 && Math.random() < CHARS[p.id].ai.greed
-        : await ask(p, t.name, `【${CITIES[t.city].name}商圈】店面招租中<br>簽約金 <b>${fmt(cost)}</b>,過路費 <b>${fmt(r100(cost * RENT_RATE[0]))}</b> 起<br>你的現金 ${fmt(p.cash)}`, '簽下來!');
+        : await ask(p, t.name, t.land
+          ? `【${CITIES[t.city].name}】空地出售中<br>地價 <b>${fmt(cost)}</b>,過路費 <b>${fmt(r100(cost * LAND_RENT[0]))}</b> 起<br>之後經過或停在這裡,都能往上蓋一級:小櫃 → 一樓店 → 整棟樓<br>你的現金 ${fmt(p.cash)}`
+          : `【${CITIES[t.city].name}商圈】店面招租中<br>簽約金 <b>${fmt(cost)}</b>,過路費 <b>${fmt(r100(cost * RENT_RATE[0]))}</b> 起<br>你的現金 ${fmt(p.cash)}`, t.land ? '買地!' : '簽下來!');
       if (yes) {
         p.cash -= cost; prop.owner = p.id;
         Sound.sfx('coin'); UI.float(i, '成交!', CHARS[p.id].color); UI.refresh();
-        if (p.ai) await say(p, '展店', `簽下${t.name}(${fmt(cost)})`, 'joy');
-        else log(`${nameOf(p)}簽下${t.name}`);
+        if (p.ai) await say(p, t.land ? '買地' : '展店', `${t.land ? '買下' : '簽下'}${t.name}(${fmt(cost)})`, 'joy');
+        else log(`${nameOf(p)}${t.land ? '買下' : '簽下'}${t.name}`);
       }
       return;
     }
 
     if (prop.owner === p.id) {
-      if (prop.level >= 5) return say(p, t.name, '旗艦館生意興隆,巡店完畢!', 'joy');
+      if (prop.level >= maxLevel(i)) return say(p, t.name, `${levelName(i)}生意興隆,巡店完畢!`, 'joy');
       if (gloom) return;
-      if (p.god && p.god.type === 'luck') { await upgrade(p, i, true); return say(p, '福神幫忙', `${t.name}免費升級為「${LEVEL_NAMES[prop.level]}」!`, 'joy'); }
-      const cost = upCost(i);
-      if (p.cash < cost) return;
-      const yes = p.ai
-        ? p.cash - cost >= CHARS[p.id].ai.reserve && Math.random() < CHARS[p.id].ai.greed
-        : await ask(p, t.name, `要把「${LEVEL_NAMES[prop.level]}」升級為「<b>${LEVEL_NAMES[prop.level + 1]}</b>」嗎?<br>裝修費 <b>${fmt(cost)}</b>(現金 ${fmt(p.cash)})`, '升級!');
-      if (yes) {
-        p.cash -= cost; await upgrade(p, i);
-        if (p.ai) await say(p, '裝修', `${t.name}升級為「${LEVEL_NAMES[prop.level]}」`, 'joy');
-      }
-      return;
+      if (p.god && p.god.type === 'luck') { await upgrade(p, i, true); return say(p, '福神幫忙', `${t.name}免費升級為「${levelName(i)}」!`, 'joy'); }
+      return build(p, i);
     }
 
     const owner = byId(prop.owner);
@@ -326,47 +351,104 @@ const Game = (() => {
 
   /* ---------- 事件 ---------- */
   async function temple(p, i) {
-    const type = TILES[i].name.startsWith('台南') ? 'wealth' : 'luck';
+    const type = TILES[i].name.includes('財神') ? 'wealth' : 'luck';
     if (Math.random() < 0.65) return attach(p, type);
     p.pts += 20; Sound.sfx('good');
     return say(p, TILES[i].name.split('・')[1], '虔誠祈福,求得 20 點券。', 'joy');
   }
 
-  async function fate(p) {
+  // 命運 / 機會:依事件資料逐項結算
+  async function drawEvent(p, deck, events) {
     const k = S.index;
-    const money = (title, msg, amt) => async () => {
-      if (amt > 0) { gain(p, amt * k); await say(p, title, `${msg} +${fmt(amt * k)}`, 'joy'); }
-      else { Sound.sfx('bad'); await say(p, title, `${msg} -${fmt(-amt * k)}`, 'sad'); await pay(p, -amt * k); }
-    };
-    const events = [
-      money('年終獎金', '公司發年終啦!', 3000),
-      money('尾牙抽獎', '尾牙抽中大獎!', 5000),
-      money('團購爆單', '新春禮盒團購爆單,領到獎金!', 2000),
-      money('年貨失控', '年貨大街買到失心瘋。', -1500),
-      money('超速罰單', '返鄉心切,收到超速罰單。', -1000),
-      async () => {
-        Sound.sfx('bad');
-        await say(p, '發紅包', `遇到同事們拜年,每人包 ${fmt(600 * k)} 紅包。`, 'sad');
-        for (const o of others(p)) { if (p.out) break; await pay(p, 600 * k, o); }
-      },
-      async () => { p.pts += 40; Sound.sfx('good'); await say(p, '客戶感謝卡', '收到客戶的感謝卡,點券 +40!', 'joy'); },
-      async () => {
-        if (p.cards.length >= 6) { p.pts += 20; return say(p, '春聯抽獎', '點券 +20!', 'joy'); }
-        const c = pick(Object.keys(CARDS)); p.cards.push(c); Sound.sfx('good');
-        await say(p, '春聯抽獎', `抽到一張「${CARDS[c].name}」!`, 'joy');
-      },
-      async () => {
-        if (p.vehicle >= 2) { p.pts += 30; return say(p, '加油券', '點券 +30!', 'joy'); }
-        addItem(p, 'scooter'); Sound.sfx('good');
-        await say(p, '抽中機車', '抽中外送機車,可以擲 2 顆骰子了!', 'joy');
-      },
-      async () => {
-        const dest = pick(Object.keys(S.props).map(Number));
-        await say(p, '支援門市', `臨時接到任務,搭高鐵前往${TILES[dest].name}支援!`);
-        p.pos = dest; UI.focus(dest); await land(p);
-      }
-    ];
-    await pick(events)();
+    const foes = others(p);
+    const usable = events.filter(e => foes.length || !(e.each || e.collect || e.richest || e.poorest));
+    const e = pick(usable);
+    const rival = foes.length ? pick(foes) : p;
+    const text = e.m.replace(/\{me\}/g, nameOf(p)).replace(/\{rival\}/g, nameOf(rival));
+    const title = `${deck}・${e.t}`;
+
+    if (e.bet) return gamble(p, title, text, e.bet);
+
+    const notes = [];
+    let mood = 'happy', fee = 0;
+    if (e.cash > 0) { gain(p, e.cash * k); notes.push(`獲得 ${fmt(e.cash * k)}`); mood = 'joy'; }
+    if (e.cash < 0) { fee = -e.cash * k; notes.push(`支出 ${fmt(fee)}`); mood = 'sad'; }
+    if (e.pts) { p.pts += e.pts; notes.push(`點券 +${e.pts}`); mood = 'joy'; }
+    if (e.card) {
+      if (p.cards.length >= 6) { p.pts += 20; notes.push('手牌滿了,改領點券 +20'); }
+      else { const c = pick(Object.keys(CARDS)); p.cards.push(c); notes.push(`得到「${CARDS[c].name}」`); }
+      mood = 'joy';
+    }
+    if (e.lose) {
+      if (p.cards.length) { const [c] = p.cards.splice(rand(0, p.cards.length - 1), 1); notes.push(`弄丟了「${CARDS[c].name}」`); mood = 'sad'; }
+      else notes.push('還好手上本來就沒有卡片');
+    }
+    if (e.item) { p.items[e.item]++; notes.push(`得到「${ITEMS[e.item].name}」`); mood = 'joy'; }
+    if (e.scooter) {
+      if (p.vehicle >= 2) { p.pts += 30; notes.push('已經有車了,改領點券 +30'); }
+      else { addItem(p, 'scooter'); notes.push('可以擲 2 顆骰子了'); }
+      mood = 'joy';
+    }
+    if (e.stay) { p.stay = e.stay; p.why = e.t; notes.push(`休息 ${e.stay} 回合`); }
+    if (e.each) { notes.push(`付給每位對手 ${fmt(e.each * k)}`); mood = 'sad'; }
+    if (e.collect) { notes.push(`向每位對手收 ${fmt(e.collect * k)}`); mood = 'joy'; }
+    const top = e.richest ? [...foes].sort((a, b) => netWorth(b) - netWorth(a))[0] : null;
+    const low = e.poorest ? [...foes].sort((a, b) => netWorth(a) - netWorth(b))[0] : null;
+    if (top) { notes.push(`${nameOf(top)}贊助 ${fmt(e.richest * k)}`); mood = 'joy'; }
+    if (low) notes.push(`送給${nameOf(low)} ${fmt(e.poorest * k)}`);
+
+    Sound.sfx(mood === 'sad' ? 'bad' : 'good');
+    UI.refresh();
+    await say(p, title, notes.length ? `${text}<br><b>${notes.join('、')}</b>` : text, mood);
+
+    if (fee) await pay(p, fee);
+    if (e.each) for (const o of foes) { if (p.out) break; await pay(p, e.each * k, o); }
+    if (e.collect) for (const o of foes) await pay(o, e.collect * k, p);
+    if (top) await pay(top, e.richest * k, p);
+    if (low) await pay(p, e.poorest * k, low);
+    if (p.out) return;
+    if (e.god) await attach(p, e.god);
+    if (e.go) await travel(p, e.go);
+    if (e.move) await shift(p, e.move);
+  }
+
+  async function gamble(p, title, text, b) {
+    const k = S.index, cost = b.cost * k;
+    let yes = false;
+    if (p.cash >= cost) {
+      yes = p.ai ? Math.random() < CHARS[p.id].ai.greed * 0.75
+        : await ask(p, title, `${text}${cost ? `<br>參加費 <b>${fmt(cost)}</b>` : ''}`, b.yes, b.no);
+    }
+    if (!yes) return say(p, title, p.ai ? `${text}<br>選擇「${b.no}」` : '好,這次先保守一點。');
+    p.cash -= cost;
+    if (Math.random() < b.p) { gain(p, b.win * k); return say(p, title, `${b.winMsg}<br><b>獲得 ${fmt(b.win * k)}</b>`, 'joy'); }
+    Sound.sfx('bad'); UI.refresh();
+    const loss = b.lose ? -b.lose * k : 0;
+    await say(p, title, loss ? `${b.loseMsg}<br><b>支出 ${fmt(loss)}</b>` : b.loseMsg, 'sad');
+    if (loss) await pay(p, loss);
+  }
+
+  async function travel(p, where) {
+    const all = Object.keys(S.props).map(Number);
+    const list = where === 'start' ? [0]
+      : where === 'mine' ? owned(p)
+      : where === 'land' ? all.filter(i => TILES[i].land && !S.props[i].owner)
+      : all.filter(i => !TILES[i].land);
+    if (!list.length) { p.pts += 30; return say(p, '白跑一趟', '沒有地方可去,領點券 +30 安慰自己。'); }
+    p.pos = pick(list); UI.focus(p.pos); UI.refresh();
+    if (where !== 'start') await land(p);
+  }
+
+  // 事件造成的前進 / 後退:不經過銀行、路障與起點薪水
+  async function shift(p, n) {
+    const step = (n > 0 ? 1 : -1) * p.dir;
+    for (let s = 0; s < Math.abs(n); s++) {
+      const next = (p.pos + step + N) % N;
+      await UI.hop(p, p.pos, next);
+      p.pos = next;
+      if (s < Math.abs(n) - 1) await passLand(p, next);
+    }
+    await land(p);
   }
 
   async function news(p) {
@@ -377,7 +459,7 @@ const Game = (() => {
       await fn(); UI.refresh();
     };
     await pick([
-      () => everyone('春節禮盒熱賣', `每間門市進帳 ${fmt(800 * k)}!`, () => alive().forEach(o => { o.cash += owned(o).length * 800 * k; })),
+      () => everyone('春節禮盒熱賣', `每間門市進帳 ${fmt(800 * k)}!`, () => alive().forEach(o => { o.cash += owned(o).filter(i => !TILES[i].land || S.props[i].level > 0).length * 800 * k; })),
       () => everyone('政府發放紅包', `每人領到 ${fmt(1000 * k)}。`, () => alive().forEach(o => { o.cash += 1000 * k; })),
       () => everyone('銀行加碼', '所有存款加發 5% 利息。', () => alive().forEach(o => { o.dep = Math.round(o.dep * 1.05); })),
       () => everyone('股市開紅盤', '所有股票大漲一成五!', () => S.stocks.forEach(q => { const n = Math.round(q.price * 1.15); q.diff = n - q.price; q.price = n; })),
@@ -398,7 +480,7 @@ const Game = (() => {
     return UI.dialog({ title, html: `<div class="list">${list}</div>`, buttons: [{ t: '取消', v: '' }] });
   }
   async function chooseStore(title, list) {
-    const rows = list.map(i => `<button class="row" data-v="${i}"><b>${TILES[i].name}</b><span>${byId(S.props[i].owner) ? nameOf(byId(S.props[i].owner)) : ''}・${LEVEL_NAMES[S.props[i].level]}</span></button>`).join('');
+    const rows = list.map(i => `<button class="row" data-v="${i}"><b>${TILES[i].name}</b><span>${byId(S.props[i].owner) ? nameOf(byId(S.props[i].owner)) : ''}・${levelName(i)}</span></button>`).join('');
     const v = await UI.dialog({ title, html: `<div class="list">${rows}</div>`, buttons: [{ t: '取消', v: '' }] });
     return v === '' ? -1 : +v;
   }
@@ -411,7 +493,7 @@ const Game = (() => {
       if (!prop || !prop.owner || prop.owner === p.id) return '腳下不是對手的店';
       if (p.cash < value(p.pos)) return '現金不足';
     }
-    if (key === 'up' && !owned(p).some(i => S.props[i].level < 5)) return '沒有可升級的店';
+    if (key === 'up' && !owned(p).some(i => S.props[i].level < maxLevel(i))) return '沒有可升級的店';
     if (key === 'down' && !others(p).some(o => owned(o).some(i => S.props[i].level > 0))) return '對手沒有可降級的店';
     return '';
   }
@@ -451,7 +533,7 @@ const Game = (() => {
       const max = 6 * p.vehicle;
       const balls = Array.from({ length: max }, (_, i) => `<button class="ball" data-v="${i + 1}">${i + 1}</button>`).join('');
       target = await UI.dialog({ title: '要走幾步?', html: `<div class="balls">${balls}</div>`, buttons: [{ t: '取消', v: '' }] });
-    } else if (key === 'up') target = await chooseStore('升級哪一間?', owned(p).filter(i => S.props[i].level < 5));
+    } else if (key === 'up') target = await chooseStore('升級哪一間?', owned(p).filter(i => S.props[i].level < maxLevel(i)));
     else if (key === 'down') target = await chooseStore('哪一間招牌歪了?', others(p).flatMap(o => owned(o)).filter(i => S.props[i].level > 0));
     else if (key !== 'buy') target = await chooseTarget(p, `「${CARDS[key].name}」要對誰使用?`, key === 'turn');
     if (target === '' || target === -1) return {};
@@ -508,7 +590,7 @@ const Game = (() => {
     for (const key of [...p.cards]) {
       if (cardBlock(p, key) || Math.random() > 0.6) continue;
       let target = null;
-      if (key === 'up') target = owned(p).filter(i => S.props[i].level < 5).sort((a, b) => TILES[b].price - TILES[a].price)[0];
+      if (key === 'up') target = owned(p).filter(i => S.props[i].level < maxLevel(i)).sort((a, b) => TILES[b].price - TILES[a].price)[0];
       else if (key === 'down') target = rivals.flatMap(o => owned(o)).filter(i => S.props[i].level > 0).sort((a, b) => S.props[b].level - S.props[a].level)[0];
       else if (key === 'buy') { if (p.cash - value(p.pos) < cfg.reserve) continue; }
       else if (key === 'dice') {
@@ -612,6 +694,6 @@ const Game = (() => {
 
   return {
     create, load, run, hasSave, get state() { return S; },
-    netWorth, stockValue, owned, tollOf, price, fmt, dateText, nameOf
+    netWorth, stockValue, owned, tollOf, price, fmt, dateText, nameOf, levelName
   };
 })();

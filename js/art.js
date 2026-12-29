@@ -102,9 +102,10 @@ const Art = (() => {
   }
 
   // (x,y) = 建築底部中央
-  function drawBuilding(c, x, y, level, color) {
+  function drawBuilding(c, x, y, level, color, land) {
     c.save(); c.translate(x, y);
-    if (!color) {
+    if (land && !(color && level === 1)) { drawLand(c, level, color); }
+    else if (!color) {
       box(c, -22, -26, 44, 26, 3, '#e9d9bd', '#8a6a48');
       box(c, -16, -21, 32, 14, 2, '#fff', '#8a6a48', 1);
       text(c, '招租', 0, -13, 11, '#a22');
@@ -140,6 +141,36 @@ const Art = (() => {
       }
     }
     c.restore();
+  }
+
+  // 縣市空地:未售 → 空地(圍籬) → 小櫃(同快閃攤) → 一樓店 → 整棟樓
+  function drawLand(c, level, color) {
+    if (!color || level === 0) {
+      ellipse(c, 0, -5, 30, 9, '#c9a46a', '#8a6a48', 1);
+      for (let i = -28; i <= 24; i += 13) box(c, i, -20, 4, 17, 1, '#f3e2bd', '#8a6a48', 1);
+      box(c, -29, -15, 58, 3, 1, '#f3e2bd', '#8a6a48', 1);
+      if (color) {
+        box(c, -2, -46, 4, 40, 1, '#6b4a3a');
+        poly(c, [[2, -46], [30, -39], [2, -29]], color, OUTLINE);
+        text(c, '地', 11, -38, 10, '#fff');
+      } else {
+        box(c, -18, -34, 36, 16, 2, '#fff', '#8a6a48', 1);
+        text(c, '空地', 0, -26, 11, '#2f6b2a');
+      }
+      return;
+    }
+    const w = 58, h = level === 2 ? 40 : 92;
+    box(c, -w / 2, -h, w, h, 3, level === 2 ? '#fff1d6' : '#f7d9a8', OUTLINE);
+    box(c, -w / 2 - 4, -h - 8, w + 8, 10, 3, color, OUTLINE);
+    if (level === 3) {
+      for (let f = 0; f < 3; f++) for (let i = -1; i <= 1; i++) box(c, i * 17 - 6, -h + 19 + f * 17, 12, 11, 2, '#ffe68a', OUTLINE, 1);
+      box(c, -12, -h - 18, 24, 11, 2, '#fff', OUTLINE, 1);
+      text(c, 'Amo', 0, -h - 12, 9, '#c0272d');
+    }
+    if (level === 2) { box(c, -w / 2 + 4, -h + 4, w - 8, 11, 2, '#8e2430'); text(c, 'Amo 阿默', 0, -h + 10, 9, '#fff4e2'); }
+    awning(c, -w / 2, -23, w, color);
+    box(c, -8, -15, 16, 15, 2, '#7a4a2a', OUTLINE, 1);
+    box(c, -w / 2 + 5, -12, 13, 9, 1, '#bfe6ff', OUTLINE, 1); box(c, w / 2 - 18, -12, 13, 9, 1, '#bfe6ff', OUTLINE, 1);
   }
 
   return { ellipse, box, poly, text, blossom, drawGod, drawSheep, drawBuilding, lantern };
