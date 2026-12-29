@@ -2,7 +2,7 @@
 <html lang="zh-Hant">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>阿默大富翁・羊年新春版</title>
   <link rel="stylesheet" href="css/style.css">
 </head>
@@ -10,7 +10,8 @@
   <div id="stage">
     <header id="titlebar">
       <span class="logo">✿ 阿默大富翁・羊年新春版</span>
-      <nav>
+      <button id="mMenu" type="button" aria-label="選單">☰ 選單</button>
+      <nav id="menu">
         <button id="mView" type="button">全島地圖</button>
         <button id="mMusic" type="button">音樂:開</button>
         <button id="mSfx" type="button">音效:開</button>
@@ -53,7 +54,7 @@
         <p>丁未羊年・新春行大運・全台展店爭霸戰</p>
       </div>
       <div class="win setup">
-        <div class="bar"><span>選擇參賽同仁(點卡片切換:玩家 / 電腦 / 不參加)</span><i>_ □ ×</i></div>
+        <div class="bar"><span>選擇角色(點卡片切換:玩家 / 電腦 / 不參加)</span><em id="castCount"></em></div>
         <div id="cast"></div>
         <div class="opts">
           <label>起始資金
@@ -69,15 +70,17 @@
           <button id="btnHelp" class="btn" type="button">遊戲說明</button>
         </div>
       </div>
-      <small>同仁多人時輪流使用同一台電腦。內部娛樂企劃版,遊戲內金額、股票、事件皆為虛構。</small>
+      <small>多人時輪流使用同一台手機或電腦。每局最多 4 人。內部娛樂企劃版,遊戲內金額、股票、事件皆為虛構。</small>
     </section>
 
     <div id="modals"></div>
   </div>
 
   <script src="js/data.js"></script>
+  <script src="js/events.js"></script>
   <script src="js/art.js"></script>
   <script src="js/chars.js"></script>
+  <script src="js/custom.js"></script>
   <script src="js/audio.js"></script>
   <script src="js/game.js"></script>
   <script src="js/ui.js"></script>
