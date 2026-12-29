@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>阿默大富翁・羊年新春版</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <div id="stage">
+    <header id="titlebar">
+      <span class="logo">✿ 阿默大富翁・羊年新春版</span>
+      <nav>
+        <button id="mView" type="button">全島地圖</button>
+        <button id="mMusic" type="button">音樂:開</button>
+        <button id="mSfx" type="button">音效:開</button>
+        <button id="mSpeed" type="button">速度:正常</button>
+        <button id="mHelp" type="button">說明</button>
+        <button id="mHome" type="button">主選單</button>
+      </nav>
+    </header>
+
+    <main>
+      <div id="mapWrap">
+        <canvas id="map" aria-label="台灣地圖棋盤"></canvas>
+        <div id="diceBox" hidden></div>
+        <div id="toasts" aria-live="polite"></div>
+      </div>
+      <aside id="side">
+        <div id="date" class="panel"></div>
+        <div class="panel now">
+          <div class="who"><div id="nowFace"></div><div id="nowName"></div></div>
+          <table id="stats"></table>
+        </div>
+        <div class="panel actions">
+          <button id="btnRoll" class="btn big" type="button" disabled>🎲 擲骰子</button>
+          <div id="diceSel"></div>
+          <div class="three">
+            <button id="btnCards" class="btn" type="button" disabled>卡片</button>
+            <button id="btnItems" class="btn" type="button" disabled>道具</button>
+            <button id="btnStock" class="btn" type="button" disabled>股市</button>
+          </div>
+        </div>
+        <ul id="rank" class="panel"></ul>
+      </aside>
+    </main>
+
+    <footer id="ticker"><b>快訊</b><div><span id="tickerText">歡迎光臨阿默大富翁!最佳瀏覽解析度 1024×768</span></div></footer>
+
+    <section id="title">
+      <div class="hero">
+        <h1>阿默大富翁</h1>
+        <p>丁未羊年・新春行大運・全台展店爭霸戰</p>
+      </div>
+      <div class="win setup">
+        <div class="bar"><span>選擇參賽同仁(點卡片切換:玩家 / 電腦 / 不參加)</span><i>_ □ ×</i></div>
+        <div id="cast"></div>
+        <div class="opts">
+          <label>起始資金
+            <select id="optMoney"><option value="20000">$20,000</option><option value="30000" selected>$30,000</option><option value="50000">$50,000</option></select>
+          </label>
+          <label>遊戲期限
+            <select id="optDays"><option value="15">15 天(快打)</option><option value="30" selected>30 天</option><option value="60">60 天</option><option value="0">無限(到破產為止)</option></select>
+          </label>
+        </div>
+        <div class="btns">
+          <button id="btnStart" class="btn primary big" type="button">開始遊戲</button>
+          <button id="btnContinue" class="btn" type="button">讀取進度</button>
+          <button id="btnHelp" class="btn" type="button">遊戲說明</button>
+        </div>
+      </div>
+      <small>同仁多人時輪流使用同一台電腦。內部娛樂企劃版,遊戲內金額、股票、事件皆為虛構。</small>
+    </section>
+
+    <div id="modals"></div>
+  </div>
+
+  <script src="js/data.js"></script>
+  <script src="js/art.js"></script>
+  <script src="js/chars.js"></script>
+  <script src="js/audio.js"></script>
+  <script src="js/game.js"></script>
+  <script src="js/ui.js"></script>
+</body>
+</html>
